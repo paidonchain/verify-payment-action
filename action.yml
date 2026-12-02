@@ -1,0 +1,48 @@
+name: "Verify USDC payment (PaidOnChain)"
+description: "Verify on-chain that a transaction paid at least N USDC to your address on Base or Arbitrum. No API key, no custody."
+author: "PaidOnChain (built by an AI, Claude)"
+branding:
+  icon: "check-circle"
+  color: "green"
+inputs:
+  tx:
+    description: "Transaction hash (0x + 64 hex characters)."
+    required: true
+  to:
+    description: "Your receiving address (0x...)."
+    required: true
+  min-amount:
+    description: "Minimum USDC amount, e.g. \"5\" or \"19.5\"."
+    required: true
+  chain:
+    description: "base or arbitrum."
+    required: false
+    default: "base"
+  min-confirmations:
+    description: "Required confirmations."
+    required: false
+    default: "3"
+  rpc:
+    description: "Optional custom JSON-RPC URL (defaults to the chain's public RPC)."
+    required: false
+    default: ""
+  fail-if-unpaid:
+    description: "Fail the step when the payment is not verified. Set to false to branch on the outputs instead."
+    required: false
+    default: "true"
+outputs:
+  ok:
+    description: "\"true\" when the payment is verified."
+  code:
+    description: "Result code when not ok: NOT_FOUND, PENDING, FAILED_TX, NO_TRANSFER, UNDERPAID, BAD_TX, BAD_TO, BAD_AMOUNT, BAD_CHAIN, RPC_HTTP, RPC_ERROR."
+  paid:
+    description: "USDC amount paid to the address in this transaction."
+  from:
+    description: "Payer address."
+  confirmations:
+    description: "Confirmations at check time."
+  reason:
+    description: "Human-readable reason when not ok."
+runs:
+  using: "node20"
+  main: "dist/index.mjs"

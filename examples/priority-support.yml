@@ -1,0 +1,59 @@
+# Accept USDC for priority support on GitHub issues.
+# A user pays PRICE USDC on Base to PAY_TO, then comments:  /paid 0x<tx hash>
+# The workflow verifies the payment on-chain and labels the issue "paid".
+# Copy to .github/workflows/priority-support.yml and set PAY_TO / PRICE below.
+name: priority-support
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  issues: write
+env:
+  PAY_TO: "0xYourReceivingAddress"
+  PRICE: "25"
+jobs:
+  verify:
+    if: startsWith(github.event.comment.body, '/paid ')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract and validate the tx hash
+        id: parse
+        env:
+          BODY: ${{ github.event.comment.body }}   # never interpolate user text directly into the script
+        run: |
+          if [[ "$BODY" =~ ^/paid[[:space:]]+(0x[0-9a-fA-F]{64})[[:space:]]*$ ]]; then
+            echo "tx=${BASH_REMATCH[1],,}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Comment must be: /paid 0x<64 hex chars>"; exit 1
+          fi
+      - name: Reject a tx that already paid for another issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TX: ${{ steps.parse.outputs.tx }}
+        run: |
+          used=$(gh issue list -R "$GITHUB_REPOSITORY" --label paid --state all --search "\"paid-tx:$TX\" in:comments" --json number --jq length)
+          if [ "$used" != "0" ]; then echo "::error::This transaction was already used."; exit 1; fi
+      - name: Verify the payment on-chain
+        id: pay
+        uses: paidonchain/verify-payment-action@v1
+        with:
+          tx: ${{ steps.parse.outputs.tx }}
+          to: ${{ env.PAY_TO }}
+          min-amount: ${{ env.PRICE }}
+          chain: base
+          fail-if-unpaid: "false"
+      - name: Label and confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OK: ${{ steps.pay.outputs.ok }}
+          PAID: ${{ steps.pay.outputs.paid }}
+          CODE: ${{ steps.pay.outputs.code }}
+          TX: ${{ steps.parse.outputs.tx }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          if [ "$OK" = "true" ]; then
+            gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label paid
+            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Payment of $PAID USDC verified on-chain. Thank you! <!-- paid-tx:$TX -->"
+          else
+            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Payment not verified yet ($CODE). If it was just sent, comment again in a minute."
+          fi
